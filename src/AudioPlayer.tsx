@@ -1,27 +1,29 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState } from "react";
 import ReactPlayer from "react-player";
 
 interface AudioPlayerProps {
   text: string;
-  setLoading: (loading: boolean) => void;
 }
 
-const AudioPlayer = ({ text, setLoading }: AudioPlayerProps) => {
+const AudioPlayer = ({ text }: AudioPlayerProps) => {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const previousTextRef = useRef<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const generateAudio = async (text: string) => {
-        console.log('here')
+    const controller = new AbortController();
+
+    const generateAudio = async () => {
+      setIsGenerating(true);
+      setError(null);
       try {
         const response = await fetch("/api/generate-audio", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({
-            text: text,
-          }),
+          body: JSON.stringify({ text }),
+          signal: controller.signal,
         });
 
         if (!response.ok) {
@@ -30,20 +32,29 @@ const AudioPlayer = ({ text, setLoading }: AudioPlayerProps) => {
 
         const data = await response.json();
         setAudioUrl(data.audioUrl);
-        setLoading(false);
-      } catch (error) {
-        console.error("Error generating audio:", error);
-        setLoading(false);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        console.error("Error generating audio:", err);
+        setError("Unable to generate audio for this story.");
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsGenerating(false);
+        }
       }
     };
 
-    if (previousTextRef.current !== text) {
-        previousTextRef.current = text;
-        generateAudio(text);
-    }
-  }, [setLoading, text]);
+    generateAudio();
 
-  return <div>{audioUrl && <ReactPlayer width="100%" height="100%" url={audioUrl} controls />}</div>;
+    return () => controller.abort();
+  }, [text]);
+
+  return (
+    <div className="audio-player">
+      {isGenerating && <p className="audio-status">Generating audio narration...</p>}
+      {error && <p className="audio-status" style={{ color: 'red' }}>{error}</p>}
+      {audioUrl && <ReactPlayer width="100%" height="100%" src={audioUrl} controls />}
+    </div>
+  );
 };
 
 export default AudioPlayer;
